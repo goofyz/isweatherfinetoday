@@ -3,6 +3,7 @@ import { URL_HOUR_FORECAST_SOURCE } from '../config.js';
 import { getJson } from '../request-helper.js';
 import logger from '../logger.js';
 import { setHourForecast, deleteCacheByPattern } from '../redis-client.js';
+import { toDouble, toInt } from '../helpers.js';
 
 const HK = 'Asia/Hong_Kong';
 const MAX_HOURS_MS = 2 * 24 * 60 * 60 * 1000;
@@ -24,8 +25,8 @@ function extractDayForecast(json) {
   const currentMidnight = DateTime.now().setZone('Asia/Hong_Kong').startOf('day');
   const list = json?.DailyForecast ?? [];
   for (const f of list) {
-    const day = parseInt(String(f.ForecastDate), 10);
-    const data = { day, rain: f.ForecastChanceOfRain, weather: f.ForecastDailyWeather };
+    const day = toInt(f.ForecastDate);
+    const data = { day, rain: toInt(f.ForecastChanceOfRain), weather: String(f.ForecastDailyWeather ?? '') };
     const dayInDate = DateTime.fromFormat(String(day), 'yyyyMMdd', { zone: 'Asia/Hong_Kong' }).startOf('day');
     if (dayInDate >= currentMidnight && dayInDate <= currentMidnight.plus({ days: 3 })) dayData.push(data);
   }
@@ -51,12 +52,12 @@ function extractHourForecast(json) {
     const hourRaw = f.ForecastHour;
     if (f.ForecastWeather != null) weather = f.ForecastWeather;
     const data = {
-      hour: parseInt(String(hourRaw), 10),
-      temperature: f.ForecastTemperature,
-      humidity: f.ForecastRelativeHumidity,
-      wind_direction: f.ForecastWindDirection,
-      wind_speed: f.ForecastWindSpeed,
-      weather,
+      hour: toInt(hourRaw),
+      temperature: toDouble(f.ForecastTemperature),
+      humidity: toDouble(f.ForecastRelativeHumidity),
+      wind_direction: toInt(f.ForecastWindDirection),
+      wind_speed: toDouble(f.ForecastWindSpeed),
+      weather: String(weather),
     };
     const hourInDate = parseForecastHourToLuxon(String(hourRaw));
     if (!hourInDate) continue;

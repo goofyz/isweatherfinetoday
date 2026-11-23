@@ -12,6 +12,16 @@ export function naturalNumber(input) {
   return String(Number.parseFloat(String(input)));
 }
 
+export function toDouble(value) {
+  const number = Number.parseFloat(String(value));
+  return Number.isFinite(number) ? number : 0;
+}
+
+export function toInt(value) {
+  const number = Number.parseInt(String(value), 10);
+  return Number.isFinite(number) ? number : 0;
+}
+
 export function truncate(s, length) {
   if (s == null || s === '') return s;
   if (s.length <= length) return s;
