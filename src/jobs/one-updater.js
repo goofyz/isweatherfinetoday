@@ -112,7 +112,7 @@ export async function runOneUpdater() {
   if (cmn?.tide && Array.isArray(cmn.tide)) {
     tide_raw_data = cmn.tide.map((tide) => `${tide.type[0]}|${tide.time}|${tide.height}m`);
   }
-  const astronomical_update_time = DateTime.fromFormat(String(cmn?.GregorianDate ?? ''), 'yyyyMMdd', {
+  const astronomical_update_time = DateTime.fromFormat(String(cmn?.forecastDate ?? ''), 'yyyyMMdd', {
     zone: HK,
   }).toJSDate();
 
