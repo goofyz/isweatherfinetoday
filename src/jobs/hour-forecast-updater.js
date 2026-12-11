@@ -2,7 +2,7 @@ import { DateTime } from 'luxon';
 import { URL_HOUR_FORECAST_SOURCE } from '../config.js';
 import { getJson } from '../request-helper.js';
 import logger from '../logger.js';
-import { setHourForecast, deleteCacheByPattern } from '../redis-client.js';
+import { setHourForecast, getHourForecast, deleteCacheByPattern } from '../redis-client.js';
 import { toDouble, toInt } from '../helpers.js';
 
 const HK = 'Asia/Hong_Kong';
@@ -43,11 +43,36 @@ function parseForecastHourToLuxon(raw) {
   return dt;
 }
 
-function extractHourForecast(json) {
+function isValidWeather(w) {
+  const s = String(w ?? '').trim();
+  return s !== '' && s !== '0';
+}
+
+function extractHourForecast(json, previousHourly = []) {
   const allForecastData = [];
   const currentTime = DateTime.now().setZone('Asia/Hong_Kong');
-  let weather = 0;
   const list = json?.HourlyWeatherForecast ?? [];
+
+  const savedWeather = new Map();
+  for (const p of Array.isArray(previousHourly) ? previousHourly : []) {
+    if (p && isValidWeather(p.weather)) savedWeather.set(p.hour, String(p.weather));
+  }
+
+  // Use saved weather only as the start value of the carry-forward.
+  // Fresh source values always replace it, so a saved carried value does not stay stale.
+  // The start value is the latest saved hour that is not after the first source hour.
+  let weather = 0;
+  const firstHour = list.length ? toInt(list[0].ForecastHour) : null;
+  if (firstHour != null) {
+    let seedHour = -Infinity;
+    for (const [hour, w] of savedWeather) {
+      if (hour <= firstHour && hour > seedHour) {
+        seedHour = hour;
+        weather = w;
+      }
+    }
+  }
+
   for (const f of list) {
     const hourRaw = f.ForecastHour;
     if (f.ForecastWeather != null) weather = f.ForecastWeather;
@@ -77,7 +102,14 @@ async function updateData(code) {
     return;
   }
 
-  const allHourForecast = extractHourForecast(json);
+  let previous = null;
+  try {
+    previous = await getHourForecast(code);
+  } catch (e) {
+    logger.error('hour_forecast_read_previous', code, e);
+  }
+
+  const allHourForecast = extractHourForecast(json, previous?.hourly);
   const allDayForecast = extractDayForecast(json);
 
   const allData = {
