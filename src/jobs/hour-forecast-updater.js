@@ -26,7 +26,7 @@ function extractDayForecast(json) {
   const list = json?.DailyForecast ?? [];
   for (const f of list) {
     const day = toInt(f.ForecastDate);
-    const data = { day, rain: toInt(f.ForecastChanceOfRain), weather: String(f.ForecastDailyWeather ?? '') };
+    const data = { day, rain: String(f.ForecastChanceOfRain ?? ''), weather: String(f.ForecastDailyWeather ?? '') };
     const dayInDate = DateTime.fromFormat(String(day), 'yyyyMMdd', { zone: 'Asia/Hong_Kong' }).startOf('day');
     if (dayInDate >= currentMidnight && dayInDate <= currentMidnight.plus({ days: 3 })) dayData.push(data);
   }
