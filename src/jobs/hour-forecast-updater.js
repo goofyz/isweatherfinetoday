@@ -58,9 +58,13 @@ function extractHourForecast(json, previousHourly = []) {
     if (p && isValidWeather(p.weather)) savedWeather.set(p.hour, String(p.weather));
   }
 
-  // Use saved weather only as the start value of the carry-forward.
-  // Fresh source values always replace it, so a saved carried value does not stay stale.
-  // The start value is the latest saved hour that is not after the first source hour.
+  // ForecastWeather is only on some hours (about every 3 hours). Carry it forward.
+  // After the noon refresh, the first hours often have no ForecastWeather, and Redis
+  // no longer holds hours before firstHour. Resolve weather in this order:
+  // 1) fresh ForecastWeather
+  // 2) carried value from an earlier hour in this pass
+  // 3) saved weather for this hour (only while carried value is still invalid)
+  // Then fill any leading gap from the first valid weather in this result.
   let weather = 0;
   const firstHour = list.length ? toInt(list[0].ForecastHour) : null;
   if (firstHour != null) {
@@ -75,9 +79,11 @@ function extractHourForecast(json, previousHourly = []) {
 
   for (const f of list) {
     const hourRaw = f.ForecastHour;
+    const hour = toInt(hourRaw);
     if (f.ForecastWeather != null) weather = f.ForecastWeather;
+    else if (!isValidWeather(weather) && savedWeather.has(hour)) weather = savedWeather.get(hour);
     const data = {
-      hour: toInt(hourRaw),
+      hour,
       temperature: toDouble(f.ForecastTemperature),
       humidity: toDouble(f.ForecastRelativeHumidity),
       wind_direction: toInt(f.ForecastWindDirection),
@@ -89,6 +95,15 @@ function extractHourForecast(json, previousHourly = []) {
     const endRange = currentTime.plus({ milliseconds: MAX_HOURS_MS });
     if (hourInDate > currentTime && hourInDate <= endRange) allForecastData.push(data);
   }
+
+  const firstValidWeather = allForecastData.find((d) => isValidWeather(d.weather))?.weather;
+  if (firstValidWeather != null) {
+    for (const d of allForecastData) {
+      if (isValidWeather(d.weather)) break;
+      d.weather = String(firstValidWeather);
+    }
+  }
+
   return { hourly: [...allForecastData].sort((a, b) => a.hour - b.hour) };
 }
 
