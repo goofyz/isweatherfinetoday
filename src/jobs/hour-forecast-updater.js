@@ -48,6 +48,18 @@ function isValidWeather(w) {
   return s !== '' && s !== '0';
 }
 
+function latestSavedWeatherAtOrBefore(savedWeather, hour) {
+  let bestHour = -Infinity;
+  let bestWeather = null;
+  for (const [savedHour, w] of savedWeather) {
+    if (savedHour <= hour && savedHour > bestHour) {
+      bestHour = savedHour;
+      bestWeather = w;
+    }
+  }
+  return bestWeather;
+}
+
 function extractHourForecast(json, previousHourly = []) {
   const allForecastData = [];
   const currentTime = DateTime.now().setZone('Asia/Hong_Kong');
@@ -59,29 +71,26 @@ function extractHourForecast(json, previousHourly = []) {
   }
 
   // ForecastWeather is only on some hours (about every 3 hours). Carry it forward.
-  // After the noon refresh, the first hours often have no ForecastWeather, and Redis
-  // no longer holds hours before firstHour. Resolve weather in this order:
+  // Resolve weather from earlier hours only (never from a later hour):
   // 1) fresh ForecastWeather
   // 2) carried value from an earlier hour in this pass
-  // 3) saved weather for this hour (only while carried value is still invalid)
-  // Then fill any leading gap from the first valid weather in this result.
+  // 3) nearest saved Redis weather at or before this hour
+  // 4) leave as "0"
   let weather = 0;
   const firstHour = list.length ? toInt(list[0].ForecastHour) : null;
   if (firstHour != null) {
-    let seedHour = -Infinity;
-    for (const [hour, w] of savedWeather) {
-      if (hour <= firstHour && hour > seedHour) {
-        seedHour = hour;
-        weather = w;
-      }
-    }
+    const seed = latestSavedWeatherAtOrBefore(savedWeather, firstHour);
+    if (seed != null) weather = seed;
   }
 
   for (const f of list) {
     const hourRaw = f.ForecastHour;
     const hour = toInt(hourRaw);
     if (f.ForecastWeather != null) weather = f.ForecastWeather;
-    else if (!isValidWeather(weather) && savedWeather.has(hour)) weather = savedWeather.get(hour);
+    else if (!isValidWeather(weather)) {
+      const saved = latestSavedWeatherAtOrBefore(savedWeather, hour);
+      if (saved != null) weather = saved;
+    }
     const data = {
       hour,
       temperature: toDouble(f.ForecastTemperature),
@@ -94,14 +103,6 @@ function extractHourForecast(json, previousHourly = []) {
     if (!hourInDate) continue;
     const endRange = currentTime.plus({ milliseconds: MAX_HOURS_MS });
     if (hourInDate > currentTime && hourInDate <= endRange) allForecastData.push(data);
-  }
-
-  const firstValidWeather = allForecastData.find((d) => isValidWeather(d.weather))?.weather;
-  if (firstValidWeather != null) {
-    for (const d of allForecastData) {
-      if (isValidWeather(d.weather)) break;
-      d.weather = String(firstValidWeather);
-    }
   }
 
   return { hourly: [...allForecastData].sort((a, b) => a.hour - b.hour) };
